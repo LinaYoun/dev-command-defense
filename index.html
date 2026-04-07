@@ -232,6 +232,256 @@
       if (elapsedSec < 120) return { speed: 75,  interval: 2000, pool: [...COMMANDS.medium, ...COMMANDS.hard] };
       return                       { speed: 100, interval: 1500, pool: [...COMMANDS.hard, ...COMMANDS.extreme] };
     }
+
+    // ─── Task 3: Game Loop + Falling Commands ────────────────────────
+
+    function spawnCommand() {
+      const elapsed = (Date.now() - state.startTime) / 1000;
+      const diff = getDifficulty(elapsed);
+      const pool = diff.pool;
+      const text = pool[Math.floor(Math.random() * pool.length)];
+      const playArea = document.getElementById('play-area');
+      const maxX = playArea.clientWidth - (text.length * 10);
+      const x = Math.max(10, Math.random() * Math.max(10, maxX));
+
+      state.commands.push({
+        text,
+        x,
+        y: 0,
+        speed: diff.speed,
+        spawnTime: Date.now(),
+        el: null
+      });
+      state.lastSpawn = Date.now();
+    }
+
+    function update(timestamp) {
+      const dt = (timestamp - state.lastFrameTime) / 1000;
+      state.lastFrameTime = timestamp;
+
+      const playArea = document.getElementById('play-area');
+      const bottomY = playArea.clientHeight;
+
+      // Move commands downward
+      for (let i = state.commands.length - 1; i >= 0; i--) {
+        const cmd = state.commands[i];
+        cmd.y += cmd.speed * dt;
+
+        // Check if command hit the bottom
+        if (cmd.y >= bottomY) {
+          // Remove DOM element
+          if (cmd.el && cmd.el.parentNode) {
+            cmd.el.parentNode.removeChild(cmd.el);
+          }
+          state.commands.splice(i, 1);
+          state.lives--;
+          flashScreen();
+          if (state.lives <= 0) {
+            endGame();
+            return;
+          }
+        }
+      }
+
+      // Spawn new commands based on interval
+      const elapsed = (Date.now() - state.startTime) / 1000;
+      const diff = getDifficulty(elapsed);
+      if (Date.now() - state.lastSpawn >= diff.interval) {
+        spawnCommand();
+      }
+    }
+
+    function render() {
+      const playArea = document.getElementById('play-area');
+
+      // Find bestMatch: highest Y among commands that are prefix-matched by current input
+      let bestMatch = null;
+      if (state.input.length > 0) {
+        for (const cmd of state.commands) {
+          if (cmd.text.startsWith(state.input)) {
+            if (bestMatch === null || cmd.y > bestMatch.y) {
+              bestMatch = cmd;
+            }
+          }
+        }
+      }
+
+      // Create DOM elements for new commands, position all commands
+      state.commands.forEach(cmd => {
+        if (!cmd.el) {
+          const el = document.createElement('div');
+          el.className = 'falling-command';
+          el.textContent = cmd.text;
+          playArea.appendChild(el);
+          cmd.el = el;
+        }
+
+        // Position
+        cmd.el.style.left = cmd.x + 'px';
+        cmd.el.style.top = cmd.y + 'px';
+
+        // Highlight only the bestMatch
+        if (cmd === bestMatch) {
+          cmd.el.classList.add('matched');
+        } else {
+          cmd.el.classList.remove('matched');
+        }
+      });
+
+      // Update HUD
+      document.getElementById('score').textContent = 'SCORE: ' + state.score;
+
+      const elapsedMin = (Date.now() - state.startTime) / 60000;
+      let wpm = 0;
+      if (elapsedMin > 0.05) {
+        wpm = Math.round((state.totalCharsTyped / 5) / elapsedMin);
+      }
+      document.getElementById('wpm').textContent = 'WPM: ' + wpm;
+
+      const heartsMap = { 3: '♥♥♥', 2: '♥♥', 1: '♥', 0: '' };
+      document.getElementById('lives').textContent = heartsMap[state.lives] || '';
+
+      // Update input display
+      document.getElementById('user-input').textContent = state.input;
+    }
+
+    function gameLoop(timestamp) {
+      if (state.screen !== 'playing') return;
+      update(timestamp);
+      if (state.screen !== 'playing') return; // endGame may have been called
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // ─── Task 4: Input Handling + Matching + Destruction ────────────
+
+    document.addEventListener('keydown', function(e) {
+      if (state.screen === 'start' || state.screen === 'gameover') {
+        if (e.key === 'Enter') {
+          startGame();
+        }
+        return;
+      }
+
+      if (state.screen === 'playing') {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          state.input = '';
+        } else if (e.key === 'Backspace') {
+          e.preventDefault();
+          state.input = state.input.slice(0, -1);
+        } else if (e.key === ' ') {
+          e.preventDefault();
+          state.input += ' ';
+          state.totalCharsTyped++;
+          checkMatch();
+        } else if (e.key.length === 1) {
+          state.input += e.key;
+          state.totalCharsTyped++;
+          checkMatch();
+        }
+      }
+    });
+
+    function checkMatch() {
+      for (let i = 0; i < state.commands.length; i++) {
+        const cmd = state.commands[i];
+        if (cmd.text === state.input) {
+          const elapsed = (Date.now() - cmd.spawnTime) / 1000;
+          let multiplier = 1.0;
+          if (elapsed <= 3) {
+            multiplier = 2.0;
+          } else if (elapsed <= 5) {
+            multiplier = 1.5;
+          }
+          const points = Math.round(cmd.text.length * 10 * multiplier);
+          state.score += points;
+          state.commandsDestroyed++;
+          destroyCommand(cmd, i);
+          state.input = '';
+          return;
+        }
+      }
+    }
+
+    function destroyCommand(cmd, index) {
+      if (cmd.el) {
+        cmd.el.classList.add('destroyed');
+        const el = cmd.el;
+        setTimeout(() => {
+          if (el.parentNode) {
+            el.parentNode.removeChild(el);
+          }
+        }, 300);
+      }
+      state.commands.splice(index, 1);
+    }
+
+    // ─── Task 5: Screen Transitions + Game Flow ──────────────────────
+
+    function startGame() {
+      // Reset all state fields
+      state.screen = 'playing';
+      state.score = 0;
+      state.lives = 3;
+      state.commands = [];
+      state.input = '';
+      state.startTime = Date.now();
+      state.lastSpawn = 0;
+      state.totalCharsTyped = 0;
+      state.commandsDestroyed = 0;
+      state.lastFrameTime = performance.now();
+
+      // Clear play area
+      document.getElementById('play-area').innerHTML = '';
+
+      // Show game screen, hide others
+      document.getElementById('start-screen').classList.add('hidden');
+      document.getElementById('gameover-screen').classList.add('hidden');
+      document.getElementById('game-screen').classList.remove('hidden');
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+      state.screen = 'gameover';
+
+      // Clean up command elements
+      state.commands.forEach(cmd => {
+        if (cmd.el && cmd.el.parentNode) {
+          cmd.el.parentNode.removeChild(cmd.el);
+        }
+      });
+      state.commands = [];
+
+      // Calculate final WPM
+      const elapsedMin = (Date.now() - state.startTime) / 60000;
+      let finalWpm = 0;
+      if (elapsedMin > 0.05) {
+        finalWpm = Math.round((state.totalCharsTyped / 5) / elapsedMin);
+      }
+
+      const elapsedSec = Math.round((Date.now() - state.startTime) / 1000);
+
+      // Show gameover screen with stats
+      document.getElementById('game-screen').classList.add('hidden');
+      document.getElementById('start-screen').classList.add('hidden');
+      document.getElementById('gameover-screen').classList.remove('hidden');
+
+      document.getElementById('final-stats').innerHTML =
+        'SCORE: ' + state.score + '<br>' +
+        'WPM: ' + finalWpm + '<br>' +
+        'COMMANDS DESTROYED: ' + state.commandsDestroyed + '<br>' +
+        'TIME: ' + elapsedSec + 's';
+    }
+
+    function flashScreen() {
+      const game = document.getElementById('game');
+      game.classList.add('flash-red');
+      setTimeout(() => {
+        game.classList.remove('flash-red');
+      }, 200);
+    }
   </script>
 </body>
 </html>
