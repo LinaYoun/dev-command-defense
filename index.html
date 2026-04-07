@@ -384,24 +384,31 @@
     });
 
     function checkMatch() {
+      // Find closest-to-bottom exact match
+      let bestIndex = -1;
+      let bestY = -1;
       for (let i = 0; i < state.commands.length; i++) {
         const cmd = state.commands[i];
-        if (cmd.text === state.input) {
-          const elapsed = (Date.now() - cmd.spawnTime) / 1000;
-          let multiplier = 1.0;
-          if (elapsed <= 3) {
-            multiplier = 2.0;
-          } else if (elapsed <= 5) {
-            multiplier = 1.5;
-          }
-          const points = Math.round(cmd.text.length * 10 * multiplier);
-          state.score += points;
-          state.commandsDestroyed++;
-          destroyCommand(cmd, i);
-          state.input = '';
-          return;
+        if (cmd.text === state.input && cmd.y > bestY) {
+          bestIndex = i;
+          bestY = cmd.y;
         }
       }
+      if (bestIndex === -1) return;
+
+      const cmd = state.commands[bestIndex];
+      const elapsed = (Date.now() - cmd.spawnTime) / 1000;
+      let multiplier = 1.0;
+      if (elapsed <= 3) {
+        multiplier = 2.0;
+      } else if (elapsed <= 5) {
+        multiplier = 1.5;
+      }
+      const points = Math.round(cmd.text.length * 10 * multiplier);
+      state.score += points;
+      state.commandsDestroyed++;
+      destroyCommand(cmd, bestIndex);
+      state.input = '';
     }
 
     function destroyCommand(cmd, index) {
