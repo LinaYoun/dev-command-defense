@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dev Command Defense</title>
+  <style>
+    /* Reset & base */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #0a0a0a;
+      color: #00ff41;
+      font-family: 'Courier New', monospace;
+    }
+
+    /* Blink animation */
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0; }
+    }
+
+    .blink {
+      animation: blink 1s step-end infinite;
+    }
+
+    /* Cursor blink */
+    .cursor {
+      animation: blink 1s step-end infinite;
+    }
+
+    /* Hidden utility */
+    .hidden {
+      display: none !important;
+    }
+
+    /* Explode animation */
+    @keyframes explode {
+      0%   { transform: scale(1);   opacity: 1; }
+      50%  { transform: scale(1.8); opacity: 0.7; }
+      100% { transform: scale(2.5); opacity: 0; }
+    }
+
+    /* Main game wrapper */
+    #game {
+      height: 100vh;
+      width: 100%;
+    }
+
+    /* ─── Start Screen ─── */
+    #start-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+    }
+
+    #title-art {
+      font-size: 36px;
+      text-shadow: 0 0 10px #00ff41, 0 0 20px #00ff41, 0 0 40px #00ff41;
+      letter-spacing: 4px;
+      margin-bottom: 40px;
+      white-space: pre;
+    }
+
+    #start-screen p {
+      font-size: 20px;
+      color: #00ff41;
+    }
+
+    /* ─── Game Screen ─── */
+    #game-screen {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
+    #hud {
+      display: flex;
+      flex-direction: row;
+      justify-content: space-between;
+      padding: 10px;
+      font-size: 18px;
+      border-bottom: 1px solid #00ff41;
+    }
+
+    #play-area {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #input-line {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      padding: 10px;
+      font-size: 20px;
+      border-top: 1px solid #00ff41;
+    }
+
+    .prompt {
+      color: #ffb000;
+      margin-right: 8px;
+    }
+
+    /* ─── Falling Commands ─── */
+    .falling-command {
+      position: absolute;
+      font-size: 16px;
+      white-space: nowrap;
+      color: #00ff41;
+    }
+
+    .matched {
+      color: #00ff41;
+      text-shadow: 0 0 8px #00ff41, 0 0 16px #00ff41;
+    }
+
+    .destroyed {
+      animation: explode 0.3s forwards;
+      color: #00ff41;
+      text-shadow: 0 0 20px #00ff41, 0 0 40px #00ff41;
+    }
+
+    /* ─── Flash Red on life loss ─── */
+    .flash-red {
+      box-shadow: inset 0 0 50px rgba(255, 0, 0, 0.5);
+    }
+
+    /* ─── Game Over Screen ─── */
+    #gameover-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+    }
+
+    #gameover-screen h1 {
+      font-size: 48px;
+      text-shadow: 0 0 10px #00ff41, 0 0 20px #00ff41;
+      margin-bottom: 30px;
+      letter-spacing: 6px;
+    }
+
+    #final-stats {
+      font-size: 20px;
+      line-height: 2;
+      text-align: center;
+      margin-bottom: 40px;
+    }
+
+    #gameover-screen p {
+      font-size: 20px;
+      color: #00ff41;
+    }
+  </style>
+</head>
+<body>
+  <div id="game">
+    <div id="start-screen">
+      <pre id="title-art">DEV COMMAND DEFENSE</pre>
+      <p class="blink">Press Enter to Start</p>
+    </div>
+    <div id="game-screen" class="hidden">
+      <div id="hud">
+        <span id="score">SCORE: 0</span>
+        <span id="wpm">WPM: 0</span>
+        <span id="lives">&#9829;&#9829;&#9829;</span>
+      </div>
+      <div id="play-area"></div>
+      <div id="input-line">
+        <span class="prompt">$</span>
+        <span id="user-input"></span>
+        <span class="cursor">_</span>
+      </div>
+    </div>
+    <div id="gameover-screen" class="hidden">
+      <h1>GAME OVER</h1>
+      <div id="final-stats"></div>
+      <p class="blink">Press Enter to Restart</p>
+    </div>
+  </div>
+
+  <script>
+    // ─── Command Data ───────────────────────────────────────────────
+    const COMMANDS = {
+      easy: ['ls', 'cd', 'pwd', 'cat', 'rm', 'cp', 'mv', 'ps', 'df', 'du'],
+      medium: [
+        'mkdir -p', 'git push', 'git pull', 'npm run', 'git add', 'git log',
+        'git diff', 'npm init', 'yarn add', 'docker ps', 'touch file', 'head -n',
+        'tail -f', 'chmod 755', 'echo hello'
+      ],
+      hard: [
+        'git commit -m', 'npm install', 'git checkout', 'docker build',
+        'pip install', 'brew install', 'git branch -d', 'git merge main',
+        'docker run -d', 'scp file user@host', 'curl -X POST', 'tar -xzf'
+      ],
+      extreme: [
+        'docker-compose up -d', 'git rebase -i HEAD~3', 'ssh -i key.pem user@host',
+        'find . -name "*.js"', 'grep -rn "TODO" src/', 'chmod +x script.sh',
+        'git stash pop', 'npm run dev -- --port 3000', 'docker-compose down -v',
+        'git log --oneline --graph'
+      ]
+    };
+
+    // ─── Game State ─────────────────────────────────────────────────
+    const state = {
+      screen: 'start',
+      score: 0,
+      lives: 3,
+      commands: [],
+      input: '',
+      startTime: 0,
+      lastSpawn: 0,
+      totalCharsTyped: 0,
+      commandsDestroyed: 0,
+      lastFrameTime: 0,
+    };
+
+    // ─── Difficulty Config ───────────────────────────────────────────
+    function getDifficulty(elapsedSec) {
+      if (elapsedSec < 30)  return { speed: 30,  interval: 3000, pool: COMMANDS.easy };
+      if (elapsedSec < 60)  return { speed: 50,  interval: 2500, pool: [...COMMANDS.easy, ...COMMANDS.medium] };
+      if (elapsedSec < 120) return { speed: 75,  interval: 2000, pool: [...COMMANDS.medium, ...COMMANDS.hard] };
+      return                       { speed: 100, interval: 1500, pool: [...COMMANDS.hard, ...COMMANDS.extreme] };
+    }
+  </script>
+</body>
+</html>
